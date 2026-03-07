@@ -1,0 +1,7 @@
+img/
+img_fullwidth/
+junk/
+__pycache__/
+*.pyc
+*.pyo
+.env
