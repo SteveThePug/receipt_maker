@@ -4,9 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import random
-import shutil
 import subprocess
 import sys
 import textwrap
@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import requests
+from escpos import exceptions as escpos_exceptions
 from escpos import printer
 from PIL import Image, ImageOps
 
@@ -24,6 +25,7 @@ USB_PRODUCT_ID = 0x0202
 PRINT_WIDTH_PX = 576  # printable width of the TM-T20II at 203 dpi
 TEXT_COLUMNS = 48  # font A columns on 80mm paper
 HTTP_TIMEOUT = 15  # seconds
+MAX_IMAGE_BYTES = 16 * 1024 * 1024  # cap on a single downloaded image
 
 BASE_DIR = Path(__file__).resolve().parent
 IMG_DIR = BASE_DIR / "img"
@@ -32,12 +34,16 @@ CONNECT_SCRIPT = BASE_DIR / "connect_receipt.sh"
 
 BANT_CATALOG_URL = "https://a.4cdn.org/bant/catalog.json"
 BANT_IMAGE_URL = "https://i.4cdn.org/bant/{tim}{ext}"
-UNPRINTABLE_EXTENSIONS = {".gif", ".mp4", ".webm"}
+PRINTABLE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
 
-def setup_network() -> None:
+def setup_network(args: argparse.Namespace | None = None) -> None:
     """Bring up the printer's network interface via the connect script."""
-    subprocess.run(["bash", str(CONNECT_SCRIPT)], check=True)
+    env = os.environ.copy()
+    if args and not getattr(args, "usb", False):
+        env["RECEIPT_PRINTER_IP"] = args.ip
+        env["RECEIPT_PRINTER_PORT"] = str(args.port)
+    subprocess.run(["bash", str(CONNECT_SCRIPT)], env=env, check=True)
 
 
 def get_printer(args: argparse.Namespace) -> printer.Escpos:
@@ -71,6 +77,20 @@ def wrap_text(text: str) -> str:
     return "\n".join(lines)
 
 
+def _printable(thread: dict) -> bool:
+    """True when the thread's OP image is safe to cache and print.
+
+    Whitelist the extension (remote data, never trusted) and require a
+    numeric tim so the filename can't escape IMG_DIR.
+    """
+    tim, ext = thread.get("tim"), thread.get("ext", "")
+    return (
+        isinstance(tim, int)
+        and isinstance(ext, str)
+        and ext.lower() in PRINTABLE_EXTENSIONS
+    )
+
+
 def download_random_bant_image() -> Path | None:
     """Download a random OP image from 4chan's /bant/ catalog.
 
@@ -83,23 +103,27 @@ def download_random_bant_image() -> Path | None:
     catalog = response.json()
 
     threads = [thread for page in catalog for thread in page["threads"]]
-    image_threads = [
-        t
-        for t in threads
-        if "tim" in t and "ext" in t and t["ext"].lower() not in UNPRINTABLE_EXTENSIONS
-    ]
+    image_threads = [t for t in threads if _printable(t)]
     if not image_threads:
         return None
 
     thread = random.choice(image_threads)
-    dest = IMG_DIR / f"{thread['tim']}{thread['ext']}"
+    dest = IMG_DIR / f"{thread['tim']}{thread['ext'].lower()}"
     if dest.is_file():
         return dest
 
     image_url = BANT_IMAGE_URL.format(tim=thread["tim"], ext=thread["ext"])
     img_response = requests.get(image_url, timeout=HTTP_TIMEOUT)
     img_response.raise_for_status()
-    dest.write_bytes(img_response.content)
+    data = img_response.content
+    if len(data) > MAX_IMAGE_BYTES:
+        print(
+            f"Skipping {dest.name}: {len(data) // 1024} KB exceeds the "
+            f"{MAX_IMAGE_BYTES // 1024} KB cap.",
+            file=sys.stderr,
+        )
+        return None
+    dest.write_bytes(data)
 
     return dest
 
@@ -123,10 +147,10 @@ def print_image(p: printer.Escpos, img_path: Path, args: argparse.Namespace) -> 
     prepared = prepare_for_print(img_path)
     try:
         p.image(prepared, impl="bitImageColumn")
-    except Exception as e:
+    except (OSError, escpos_exceptions.Error) as e:
         print(f"Print failed ({e}); reconnecting...", file=sys.stderr)
         if not args.usb:
-            setup_network()
+            setup_network(args)
         p = get_printer(args)
         p.image(prepared, impl="bitImageColumn")
     return p
@@ -173,6 +197,7 @@ def cmd_print(p: printer.Escpos, args: argparse.Namespace) -> int:
 def cmd_qr(p: printer.Escpos, args: argparse.Namespace) -> int:
     if args.message:
         p.textln(wrap_text(args.message))
+    # Size 8 is the largest module size that reliably fits 576px with quiet zones.
     p.qr(args.content, size=8, center=True)
     p.cut()
     return 0
@@ -200,7 +225,7 @@ def cmd_reprint(p: printer.Escpos, args: argparse.Namespace) -> int:
 def cmd_status(args: argparse.Namespace) -> int:
     try:
         if not args.usb:
-            setup_network()
+            setup_network(args)
         p = get_printer(args)
         p.close()
     except Exception as e:
@@ -225,15 +250,31 @@ def cmd_list() -> int:
     return 0
 
 
-def cmd_clean() -> int:
-    removed = 0
-    if IMG_DIR.is_dir():
-        removed = sum(1 for f in IMG_DIR.iterdir() if f.is_file())
-        shutil.rmtree(IMG_DIR)
-    if LEGACY_FULLWIDTH_DIR.is_dir():
-        removed += sum(1 for f in LEGACY_FULLWIDTH_DIR.iterdir() if f.is_file())
-        shutil.rmtree(LEGACY_FULLWIDTH_DIR)
-    print(f"Removed {removed} cached image(s).")
+def cmd_clean(yes: bool = False) -> int:
+    """Remove cached images and the legacy full-width directory.
+
+    Unlinks files instead of rmtree so a stray file outside the cache
+    can never be deleted; the dirs are left in place.
+    """
+    images = cached_images()
+    legacy_files = (
+        list(LEGACY_FULLWIDTH_DIR.iterdir()) if LEGACY_FULLWIDTH_DIR.is_dir() else []
+    )
+    if not images and not legacy_files:
+        print("Nothing to clean.")
+        return 0
+    if not yes:
+        reply = input(
+            f"Delete {len(images) + len(legacy_files)} cached image(s)? [y/N] "
+        )
+        if reply.strip().lower() not in ("y", "yes"):
+            print("Aborted.")
+            return 1
+    for f in images:
+        f.unlink()
+    for f in legacy_files:
+        f.unlink()
+    print(f"Removed {len(images) + len(legacy_files)} cached image(s).")
     return 0
 
 
@@ -305,7 +346,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("status", help="Check whether the printer is reachable")
     subparsers.add_parser("list", help="List the downloaded image cache")
-    subparsers.add_parser("clean", help="Delete the downloaded image cache")
+    clean_p = subparsers.add_parser("clean", help="Delete the downloaded image cache")
+    clean_p.add_argument(
+        "-y", "--yes", action="store_true", help="Skip the confirmation prompt"
+    )
     subparsers.add_parser("tui", help="Open the interactive terminal UI")
 
     return parser
@@ -328,13 +372,13 @@ def main() -> int:
     if args.command == "list":
         return cmd_list()
     if args.command == "clean":
-        return cmd_clean()
+        return cmd_clean(args.yes)
     if args.command == "status":
         return cmd_status(args)
 
     try:
         if not args.usb:
-            setup_network()
+            setup_network(args)
         p = get_printer(args)
     except Exception as e:
         print(f"Could not connect to printer: {e}", file=sys.stderr)
@@ -348,7 +392,8 @@ def main() -> int:
         "reprint": cmd_reprint,
     }
     try:
-        return commands[args.command](p, args)
+        with contextlib.closing(p):
+            return commands[args.command](p, args)
     except requests.RequestException as e:
         print(f"Download failed: {e}", file=sys.stderr)
         return 1

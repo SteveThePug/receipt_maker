@@ -2,9 +2,11 @@
 # Bring up the network interface for the Epson TM-T20II and verify it is reachable.
 set -euo pipefail
 
-PRINTER_IP="192.168.192.168"
-PRINTER_PORT=9100
-HOST_ADDR="192.168.192.10/24"
+# Overridable by the CLI, which exports these to match --ip/--port.
+PRINTER_IP="${RECEIPT_PRINTER_IP:-192.168.192.168}"
+PRINTER_PORT="${RECEIPT_PRINTER_PORT:-9100}"
+# Our address on the printer's /24, host part .10
+HOST_ADDR="${PRINTER_IP%.*}.10/24"
 
 # Prefer a USB Ethernet interface; fall back to eth0
 iface=$(ip -o link | awk -F': ' '/enx|enp.*u/{print $2}' | head -n 1)

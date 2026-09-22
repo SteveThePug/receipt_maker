@@ -24,6 +24,9 @@ class FakePrinter:
     def cut(self):
         self.calls.append(("cut", None))
 
+    def close(self):
+        self.calls.append(("close", None))
+
 
 def make_base_args(**overrides):
     defaults = {
@@ -50,7 +53,8 @@ def test_run_action_note(fake_printer):
 
     assert rc == 0
     assert ("textln", "hello") in fake_printer.calls
-    assert fake_printer.calls[-1] == ("cut", None)
+    assert fake_printer.calls[-2] == ("cut", None)
+    assert fake_printer.calls[-1] == ("close", None)  # handle released after action
 
 
 def test_run_action_qr(fake_printer):

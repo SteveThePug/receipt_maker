@@ -36,6 +36,9 @@ class FakePrinter:
     def cut(self):
         self.calls.append(("cut", None))
 
+    def close(self):
+        self.calls.append(("close", None))
+
 
 def make_catalog(threads):
     return [{"threads": threads}]
