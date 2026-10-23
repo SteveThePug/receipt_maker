@@ -1,0 +1,13 @@
+# Checks Gitea for receipt_maker updates every 5 minutes.
+#   cp deploy/receipt-update.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now receipt-update.timer
+[Unit]
+Description=Check for receipt printer web server updates
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

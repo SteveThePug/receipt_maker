@@ -4,10 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
-import io
-import os
-import subprocess
 from pathlib import Path
 
 from rich.text import Text
@@ -39,60 +35,6 @@ ACTIONS = [
     ("status", "Printer status"),
     ("cache", "Image cache"),
 ]
-
-
-def setup_network_quiet(args: argparse.Namespace) -> None:
-    """Run the connect script with output captured so it can't corrupt the TUI."""
-    env = os.environ.copy()
-    env["RECEIPT_PRINTER_IP"] = args.ip
-    env["RECEIPT_PRINTER_PORT"] = str(args.port)
-    result = subprocess.run(
-        ["bash", str(receipt.CONNECT_SCRIPT)], env=env, capture_output=True, text=True
-    )
-    if result.stdout:
-        print(result.stdout, end="")
-    if result.stderr:
-        print(result.stderr, end="")
-    if result.returncode != 0:
-        raise RuntimeError(f"connect script failed (exit {result.returncode})")
-
-
-def run_action(command: str, base: argparse.Namespace, **params) -> tuple[int, str]:
-    """Run a receipt.py command handler, capturing its terminal output.
-
-    Mirrors main(): every action connects fresh, so a dropped printer never
-    leaves the TUI holding a dead handle.
-    """
-    args = argparse.Namespace(**{**vars(base), **params, "command": command})
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-        try:
-            rc = _dispatch(command, args)
-        except Exception as e:
-            print(f"Error: {e}")
-            rc = 1
-    return rc, buf.getvalue().rstrip()
-
-
-def _dispatch(command: str, args: argparse.Namespace) -> int:
-    if command == "list":
-        return receipt.cmd_list()
-    # No TTY in the worker thread: the button press is the confirmation.
-    if command == "clean":
-        return receipt.cmd_clean(yes=True)
-    if command == "status":
-        return receipt.cmd_status(args)
-    if not args.usb:
-        setup_network_quiet(args)
-    handlers = {
-        "image": receipt.cmd_image,
-        "note": receipt.cmd_note,
-        "print": receipt.cmd_print,
-        "qr": receipt.cmd_qr,
-        "reprint": receipt.cmd_reprint,
-    }
-    with contextlib.closing(receipt.get_printer(args)) as p:
-        return handlers[command](p, args)
 
 
 class ReceiptApp(App):
@@ -257,7 +199,7 @@ class ReceiptApp(App):
         self.call_from_thread(self.set_buttons_disabled, True)
         self.call_from_thread(self.log_panel.write, f"[bold]$ {command}[/bold]")
         try:
-            rc, output = run_action(command, self.base_args, **params)
+            rc, output = receipt.run_action(command, self.base_args, **params)
         finally:
             self.call_from_thread(self.set_buttons_disabled, False)
         self.call_from_thread(self.report, command, rc, output)
@@ -270,8 +212,7 @@ class ReceiptApp(App):
             self.log_panel.write("[green]done[/green]")
         else:
             self.log_panel.write(f"[red]failed (exit {rc})[/red]")
-        if rc != 0:
-            self.last_failure = rc
+        self.last_failure = rc  # only the most recent action decides the exit code
         if command in ("image", "clean"):
             self.refresh_cache_list()
 

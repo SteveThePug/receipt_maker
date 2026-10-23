@@ -1,0 +1,10 @@
+# Pulls new commits for the receipt printer web server (see deploy/update.sh).
+# Installed alongside receipt-web.service; started by receipt-update.timer.
+[Unit]
+Description=Update the receipt printer web server from Gitea
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Coding/receipt_maker/deploy/update.sh
