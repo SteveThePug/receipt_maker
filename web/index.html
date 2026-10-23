@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receipt Printer</title>
+<link rel="stylesheet" href="static/app.css">
+<script type="module" src="static/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Receipt printer</h1>
+  <button id="status" class="pill" title="Check again">checking…</button>
+</header>
+<nav class="tabs" aria-label="Sections">
+  <a href="#print">Print</a>
+  <a href="#schedules">Schedules</a>
+  <a href="#history">History</a>
+  <a href="#settings">Settings</a>
+</nav>
+<main id="view"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

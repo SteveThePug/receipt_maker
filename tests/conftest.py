@@ -1,6 +1,7 @@
 """Shared test fakes."""
 
 import argparse
+from pathlib import Path
 
 from escpos import printer
 
@@ -54,3 +55,34 @@ def make_args(**overrides):
     }
     defaults.update(overrides)
     return argparse.Namespace(**defaults)
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+CALENDAR_URL = "https://calendar.test/work.ics"
+FEED_URL = "https://feed.test/rss.xml"
+
+
+class FakeCache:
+    """Stands in for receipt_sources.SourceCache: canned bodies by URL, no network."""
+
+    def __init__(self, bodies=None):
+        self.bodies = {
+            CALENDAR_URL: (FIXTURES / "calendar.ics").read_bytes(),
+            FEED_URL: (FIXTURES / "feed.xml").read_bytes(),
+            **(bodies or {}),
+        }
+        self.gets = []
+
+    def get(self, url, max_age):
+        from receipt_sources import SourceError
+
+        self.gets.append(url)
+        body = self.bodies.get(url)
+        if isinstance(body, Exception):
+            raise body
+        if body is None:
+            raise SourceError("couldn't connect")
+        return body
+
+    def forget(self, url):
+        pass
