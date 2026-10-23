@@ -26,6 +26,7 @@ dev = [
     "textual>=1.0",
     "rich>=13.0",
     "fastapi>=0.110",
+    "uvicorn>=0.29",  # imported by receipt_web.serve(), which the tests call
     "python-multipart>=0.0.9",
     "httpx>=0.27",  # FastAPI's TestClient
 ]

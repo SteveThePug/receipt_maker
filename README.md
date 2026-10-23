@@ -132,7 +132,7 @@ pytest          # run the tests
 ruff check .    # lint
 ```
 
-Both checks also run in CI on every push and pull request (`.github/workflows/ci.yml`).
+Both checks also run in CI on every push, on Python 3.10, 3.12 and 3.13. Gitea Actions uses `.gitea/workflows/ci.yml`: the runner on stpvm runs it in host mode and does the checks inside `python:<version>-slim` containers, because its docker-mode jobs can't reach Gitea for `actions/checkout`. `.github/workflows/ci.yml` is the same CI for GitHub.
 
 ## Files
 
