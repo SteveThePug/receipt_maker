@@ -134,6 +134,16 @@ def test_cmd_note_wraps_and_cuts():
     assert p.calls[-1] == ("cut", None)
 
 
+def test_cmd_note_large_size_wraps_narrower_and_resets():
+    p = FakePrinter()
+    rc = receipt.cmd_note(p, make_args(text="hello " * 20, size=2))
+
+    assert rc == 0
+    assert p.calls[0] == ("set", {"custom_size": True, "width": 2, "height": 2})
+    assert all(len(line) <= receipt.TEXT_COLUMNS // 2 for line in p.calls[1][1].split("\n"))
+    assert p.calls[2:] == [("set", {"normal_textsize": True}), ("cut", None)]
+
+
 def test_cmd_note_timestamp_header():
     p = FakePrinter()
     rc = receipt.cmd_note(p, make_args(text="hi", timestamp=True))
@@ -214,7 +224,10 @@ def test_parser_handles_all_subcommands():
     assert args.usb and args.text == "hello" and args.timestamp
 
     args = parser.parse_args(["note"])
-    assert args.text is None  # stdin mode
+    assert args.text is None and args.size == 1  # stdin mode
+
+    args = parser.parse_args(["note", "big", "--size", "3"])
+    assert args.size == 3
 
     args = parser.parse_args(["--ip", "10.0.0.5", "--port", "9101", "status"])
     assert args.ip == "10.0.0.5" and args.port == 9101

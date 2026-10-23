@@ -18,6 +18,9 @@ class FakePrinter:
     def qr(self, content, **kwargs):
         self.calls.append(("qr", content))
 
+    def set(self, **kwargs):
+        self.calls.append(("set", kwargs))
+
     def cut(self):
         self.calls.append(("cut", None))
 

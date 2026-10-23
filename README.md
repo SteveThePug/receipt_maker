@@ -34,6 +34,7 @@ pip install python-escpos Pillow requests
 ./receipt.py note "your message here"
 fortune | ./receipt.py note
 ./receipt.py note -t "with a date/time header"
+./receipt.py note --size 2 "bigger text"   # 2x: 24 columns, 3x: 16 columns
 
 # Print a local image (with optional caption)
 ./receipt.py print path/to/image.jpg
@@ -67,16 +68,16 @@ Images are prepared for thermal output automatically: transparency is composited
 
 ## Printing from the website
 
-`./receipt.py serve` runs a small web server (`receipt_web.py`, needs `pip install '.[web]'`) with a page for printing a note or an uploaded image. It runs on stppi (the Raspberry Pi). The printer is on the home Wi-Fi at a fixed `192.168.178.250`, so the Pi reaches it over the LAN. The site's nginx on stpvm gates `https://www.adam-french.co.uk/receipt/` on the admin login, then forwards over Tailscale to this server and adds an `X-Receipt-Token` header. The server answers nothing but `/healthz` without that token.
+`./receipt.py serve` runs a small web server (`receipt_web.py`, needs `pip install '.[web]'`) with a page for printing a note or an uploaded image. It runs on stppi (the Raspberry Pi). The printer has no Wi-Fi (its UB-E04 interface needs an optional Epson wireless adapter), so it is cabled to the Pi's `eth0` at its default `192.168.192.168`; the Pi itself is online over Wi-Fi. The site's nginx on stpvm gates `https://www.adam-french.co.uk/receipt/` on the admin login, then forwards over Tailscale to this server and adds an `X-Receipt-Token` header. The server answers nothing but `/healthz` without that token.
 
 ```
-browser ─https─> nginx (stpvm, admin auth_request) ─Tailscale─> receipt serve (stppi:8765) ─LAN─> printer
+browser ─https─> nginx (stpvm, admin auth_request) ─Tailscale─> receipt serve (stppi:8765) ─eth0─> printer
 ```
 
-`serve` never runs the sudo connect script (`--no-setup` does the same for other commands), so the printer must already be reachable. On Wi-Fi it is. A printer cabled to the server's own Ethernet port instead needs a permanent address on that port:
+`serve` never runs the sudo connect script (`--no-setup` does the same for other commands), so the printer must already be reachable. The printer doesn't hand out addresses, so the port it is cabled to needs a permanent one:
 
 ```bash
-sudo nmcli con add type ethernet ifname <port> con-name receipt-printer \
+sudo nmcli con add type ethernet ifname eth0 con-name receipt-printer connection.autoconnect-priority 10 \
     ipv4.method manual ipv4.addresses 192.168.192.10/24 ipv4.never-default yes ipv6.method disabled
 ```
 
@@ -93,7 +94,7 @@ sudo nmcli con add type ethernet ifname <port> con-name receipt-printer \
 2. Create the settings file. Put the same token in the web_server `.env` as `RECEIPT_WEB_TOKEN`:
 
    ```bash
-   (umask 077; printf 'RECEIPT_WEB_TOKEN=%s\nRECEIPT_WEB_LISTEN=%s:8765\nRECEIPT_PRINTER_IP=192.168.178.250\n' \
+   (umask 077; printf 'RECEIPT_WEB_TOKEN=%s\nRECEIPT_WEB_LISTEN=%s:8765\nRECEIPT_PRINTER_IP=192.168.192.168\n' \
        "$(openssl rand -hex 32)" "$(tailscale ip -4)" > ~/.config/receipt-web.env)
    ```
 
