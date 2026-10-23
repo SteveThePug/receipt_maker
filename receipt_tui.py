@@ -126,7 +126,7 @@ class ReceiptApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        target = "USB" if self.base_args.usb else f"{self.base_args.ip}:{self.base_args.port}"
+        target = receipt.PrinterConfig.from_args(self.base_args).target
         self.log_panel.write(f"[dim]Printer target: {target}[/dim]")
         self.refresh_cache_list()
 
@@ -199,10 +199,10 @@ class ReceiptApp(App):
         self.call_from_thread(self.set_buttons_disabled, True)
         self.call_from_thread(self.log_panel.write, f"[bold]$ {command}[/bold]")
         try:
-            rc, output = receipt.run_action(command, self.base_args, **params)
+            result = receipt.run_action(command, self.base_args, **params)
         finally:
             self.call_from_thread(self.set_buttons_disabled, False)
-        self.call_from_thread(self.report, command, rc, output)
+        self.call_from_thread(self.report, command, result.rc, result.output)
 
     def report(self, command: str, rc: int, output: str) -> None:
         if output:

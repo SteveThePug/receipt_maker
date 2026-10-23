@@ -2,30 +2,45 @@
 
 import argparse
 
+from escpos import printer
+
+import receipt
+
 
 class FakePrinter:
-    """Records escpos calls instead of talking to hardware."""
+    """Records the connection lifecycle and raw job payloads instead of talking to hardware."""
 
-    def __init__(self):
+    def __init__(self, fail_open=0, fail_raw=False):
         self.calls = []
+        self.payloads = []
+        self.fail_open = fail_open  # how many open() calls raise before one succeeds
+        self.fail_raw = fail_raw
 
-    def textln(self, text=""):
-        self.calls.append(("textln", text))
+    def open(self):
+        self.calls.append("open")
+        if self.fail_open:
+            self.fail_open -= 1
+            raise OSError("no route to printer")
 
-    def image(self, img, **kwargs):
-        self.calls.append(("image", img))
-
-    def qr(self, content, **kwargs):
-        self.calls.append(("qr", content))
-
-    def set(self, **kwargs):
-        self.calls.append(("set", kwargs))
-
-    def cut(self):
-        self.calls.append(("cut", None))
+    def _raw(self, data):
+        self.calls.append("raw")
+        if self.fail_raw:
+            raise OSError("connection reset")
+        self.payloads.append(data)
 
     def close(self):
-        self.calls.append(("close", None))
+        self.calls.append("close")
+
+
+def escpos_bytes(build):
+    """What the given escpos calls render to, for asserting on payloads."""
+    p = printer.Dummy(profile=receipt.PRINTER_PROFILE)
+    build(p)
+    return p.output
+
+
+INIT = escpos_bytes(lambda p: p.hw("INIT"))
+CUT = escpos_bytes(lambda p: p.cut())
 
 
 def make_args(**overrides):

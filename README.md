@@ -64,7 +64,9 @@ fortune | ./receipt.py note
 ./receipt.py --ip 10.0.0.5 --port 9100 status
 ```
 
-Images are prepared for thermal output automatically: transparency is composited onto white, then the image is resized to full width, autocontrast-stretched, and Floyd-Steinberg dithered.
+Images are prepared for thermal output automatically: transparency is composited onto white, then the image is resized to full width, autocontrast-stretched, and Floyd-Steinberg dithered. Nothing prints longer than about 1 m: a very tall image is shrunk to that height (and centered), and a note that long is refused.
+
+Each print is rendered to one complete ESC/POS job (printer reset, content, cut) and sent over a fresh connection. A failed connect is retried once; a connection that drops mid-job is reported, never resent, so a flaky link can't print the same thing twice.
 
 ## Printing from the website
 
@@ -98,13 +100,10 @@ sudo nmcli con add type ethernet ifname eth0 con-name receipt-printer connection
        "$(openssl rand -hex 32)" "$(tailscale ip -4)" > ~/.config/receipt-web.env)
    ```
 
-3. Install the units, point the server at the venv, and start everything at boot:
+3. Install the units (the server runs from the venv) and start everything at boot:
 
    ```bash
    cp deploy/receipt-web.service deploy/receipt-update.{service,timer} ~/.config/systemd/user/
-   mkdir -p ~/.config/systemd/user/receipt-web.service.d
-   printf '[Service]\nExecStart=\nExecStart=%%h/Coding/receipt_maker/.venv/bin/python %%h/Coding/receipt_maker/receipt.py serve\n' \
-       > ~/.config/systemd/user/receipt-web.service.d/venv.conf
    systemctl --user daemon-reload
    systemctl --user enable --now receipt-web receipt-update.timer
    sudo loginctl enable-linger "$USER"
@@ -112,18 +111,18 @@ sudo nmcli con add type ethernet ifname eth0 con-name receipt-printer connection
 
 4. On stpvm, set `RECEIPT_WEB_UPSTREAM=<tailscale ip>:8765` in web_server's `.env`, then `docker compose up -d nginx`.
 
-Jobs run one at a time. If the server machine is off, the site shows "printer machine offline".
+Jobs are checked and rendered when submitted (a bad note or image is rejected straight away), then queued and printed one at a time. The page shows each job as queued, printing, then done or failed, and the status pill shows "printer busy" during a print rather than waiting for it. Each job is logged to the service's journal with the signed-in user nginx forwards. If the server machine is off, the site shows "printer machine offline".
 
 ### Automatic updates
 
 `receipt-update.timer` runs `deploy/update.sh` every 5 minutes. When `master` on Gitea has moved, the script:
 
-1. fast-forwards the clone
-2. reinstalls the dependencies if `pyproject.toml` changed
-3. runs the tests
-4. restarts `receipt-web`
+1. runs the tests on the new commit in a scratch worktree (with a throwaway venv if `pyproject.toml` changed)
+2. fast-forwards the clone and, if needed, reinstalls the dependencies
+3. restarts `receipt-web`
+4. waits up to 20 s for `/healthz` to answer
 
-If the tests fail, the clone goes back to the previous commit, the old code keeps serving, and that commit is skipped until a newer one is pushed. Its output is in `journalctl --user -u receipt-update`. Pushing to Gitea is the whole deploy.
+If the tests fail, the live clone is never touched. If `/healthz` doesn't answer, the previous commit is put back and restarted. Either way, the old code keeps serving and that commit is skipped until a newer one is pushed. Its output is in `journalctl --user -u receipt-update`. Pushing to Gitea is the whole deploy.
 
 ## Development
 
