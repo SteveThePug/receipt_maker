@@ -752,6 +752,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("RECEIPT_WEB_LISTEN", DEFAULT_WEB_LISTEN),
         help=f"host:port to bind (default: {DEFAULT_WEB_LISTEN}, env RECEIPT_WEB_LISTEN)",
     )
+    serve_p.add_argument(
+        "--local",
+        action="store_true",
+        help="Serve the page to a browser on this machine without the token (localhost only)",
+    )
 
     return parser
 

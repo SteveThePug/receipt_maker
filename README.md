@@ -83,6 +83,16 @@ sudo nmcli con add type ethernet ifname eth0 con-name receipt-printer connection
     ipv4.method manual ipv4.addresses 192.168.192.10/24 ipv4.never-default yes ipv6.method disabled
 ```
 
+### Running it locally
+
+To use the page from a browser on the machine the server runs on, without nginx or a token:
+
+```bash
+./receipt.py serve --local      # then open http://127.0.0.1:8765/
+```
+
+`--local` only binds to localhost (`--listen` must be `127.0.0.1`, `[::1]` or `localhost`) and refuses requests whose `Host` isn't localhost, so other sites can't reach it by DNS rebinding. It still never runs the connect script: bring the Ethernet link up first (`./receipt.py status` does), or use `./receipt.py --usb serve --local`. Schedules run here too, from the same data directory as any other `serve` on this machine; set `RECEIPT_DATA_DIR` to keep a separate one.
+
 ### Setting up the server machine
 
 1. Clone from Gitea to `~/Coding/receipt_maker` (the path the units use), and install into a venv there:
