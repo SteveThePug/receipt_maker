@@ -80,8 +80,13 @@ ACTIVE_STATES = ("queued", "printing")
 
 
 def default_path() -> Path:
-    base = os.environ.get(DATA_DIR_ENV) or Path.home() / ".local" / "share" / "receipt-maker"
-    return Path(base) / DB_NAME
+    if base := os.environ.get(DATA_DIR_ENV):
+        return Path(base) / DB_NAME
+    share = Path.home() / ".local" / "share"
+    # The project's old name. Used where it exists, not moved, so that a rollback
+    # to code from before the rename still finds the schedules.
+    old = share / "receipt-maker" / DB_NAME
+    return old if old.exists() else share / "stpreceipt" / DB_NAME
 
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC needs Python 3.11

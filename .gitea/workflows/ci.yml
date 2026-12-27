@@ -29,12 +29,12 @@ jobs:
             SHA: ${{ github.sha }}
             REF: ${{ github.ref }}
             PYTHON: ${{ matrix.python }}
-            REMOTE: ssh://git@git.adam-french.co.uk:2222/adamf/receipt_maker.git
+            REMOTE: ssh://git@git.adam-french.co.uk:2222/adamf/stpreceipt.git
             GIT_SSH_COMMAND: "ssh -o StrictHostKeyChecking=no"
             # Bare repo kept between runs so each fetch is incremental.
-            CACHE: /home/adamf/.cache/receipt_maker-ci/repo.git
+            CACHE: /home/adamf/.cache/stpreceipt-ci/repo.git
             # This run's tree, keyed by commit and Python so matrix jobs can't share one.
-            SRC: /home/adamf/.cache/receipt_maker-ci/src-${{ github.sha }}-${{ matrix.python }}
+            SRC: /home/adamf/.cache/stpreceipt-ci/src-${{ github.sha }}-${{ matrix.python }}
         steps:
             - name: Export the pushed commit to a scratch directory
               shell: bash
@@ -60,7 +60,7 @@ jobs:
                   set -eu
                   docker run --rm \
                       -v "$SRC":/src:ro \
-                      -v receipt_maker_ci_pip:/root/.cache/pip \
+                      -v stpreceipt_ci_pip:/root/.cache/pip \
                       -e PYTHONDONTWRITEBYTECODE=1 \
                       "python:$PYTHON-slim" \
                       sh -c 'cp -r /src /work && cd /work \

@@ -1,5 +1,5 @@
 [project]
-name = "receipt-maker"
+name = "stpreceipt"
 version = "1.0.0"
 description = "Print images and text notes to an Epson TM-T20II thermal receipt printer"
 requires-python = ">=3.10"

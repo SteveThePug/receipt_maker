@@ -1,4 +1,4 @@
-# Checks Gitea for receipt_maker updates every 5 minutes.
+# Checks Gitea for stpreceipt updates every 5 minutes.
 #   cp deploy/receipt-update.{service,timer} ~/.config/systemd/user/
 #   systemctl --user daemon-reload && systemctl --user enable --now receipt-update.timer
 [Unit]

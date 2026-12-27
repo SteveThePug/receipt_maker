@@ -1,4 +1,4 @@
-# Receipt Maker
+# stpreceipt
 
 Prints images, text notes, and QR codes to an Epson TM-T20II thermal receipt printer, including random images from 4chan's /bant/ board.
 
@@ -95,11 +95,11 @@ To use the page from a browser on the machine the server runs on, without nginx 
 
 ### Setting up the server machine
 
-1. Clone from Gitea to `~/Coding/receipt_maker` (the path the units use), and install into a venv there:
+1. Clone from Gitea to `~/Coding/stpreceipt` (the path the units use), and install into a venv there:
 
    ```bash
-   git clone ssh://git@stpvm.tailf20278.ts.net:2222/adamf/receipt_maker.git ~/Coding/receipt_maker
-   cd ~/Coding/receipt_maker
+   git clone ssh://git@stpvm.tailf20278.ts.net:2222/adamf/stpreceipt.git ~/Coding/stpreceipt
+   cd ~/Coding/stpreceipt
    python3 -m venv .venv && .venv/bin/pip install '.[web,dev]'
    ```
 
@@ -131,7 +131,7 @@ The page has four tabs: **Print** (note, image or QR code, with a preview of the
 - **What**: a receipt built from blocks: notes (with `{date}`, `{time}`, `{days_until:12-25}`, `{choice}` from a rotating list, and `{event.title}`, `{item.title}`, `{payload.text}`… from the trigger), QR codes, saved images, a random /bant/ image, a calendar agenda, feed headlines and dividers. It is rendered fresh each time it fires, as one job.
 - **Options**: what to do in quiet hours (wait, skip, print anyway), skip when the agenda/headlines are empty, how late a missed run may still print (after a restart; later ones are logged as missed, never replayed), and retries if the printer is off (a job that dropped mid-print is never retried).
 
-Settings hold the time zone, location (for sun times), quiet hours, a daily cap on automatic prints, a pause switch (holiday mode), and saved calendars (ICS, e.g. Google Calendar's secret iCal address) and feeds. Everything lives in SQLite at `~/.local/share/receipt-maker/receipt.db` (`RECEIPT_DATA_DIR` to move it), outside the clone, so deploys and rollbacks leave it alone.
+Settings hold the time zone, location (for sun times), quiet hours, a daily cap on automatic prints, a pause switch (holiday mode), and saved calendars (ICS, e.g. Google Calendar's secret iCal address) and feeds. Everything lives in SQLite at `~/.local/share/stpreceipt/receipt.db` (or in `~/.local/share/receipt-maker/`, the old name, if that folder is already there) (`RECEIPT_DATA_DIR` to move it), outside the clone, so deploys and rollbacks leave it alone.
 
 **Webhooks**: a webhook schedule gets a URL (`…/receipt/hook/<id>`) and a secret, shown once. Call it with the secret in `X-Hook-Secret` or `?key=`; JSON fields become `{payload.…}` and a plain-text body is `{payload.text}`:
 

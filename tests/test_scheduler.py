@@ -9,7 +9,7 @@ pytest.importorskip("pydantic")
 
 import receipt_content  # noqa: E402
 from receipt_scheduler import QueueFull, RateLimited, Scheduler  # noqa: E402
-from receipt_store import UTC, Store, iso  # noqa: E402
+from receipt_store import UTC, Store, default_path, iso  # noqa: E402
 
 MON_0729 = dt.datetime(2026, 10, 26, 7, 29, tzinfo=UTC)  # GMT, so local time too
 
@@ -235,3 +235,14 @@ def test_store_keeps_payloads_for_recent_runs_only(monkeypatch):
 
     assert [r["has_payload"] for r in store.runs()] == [1, 1, 0]
     assert iso(MON_0729) == "2026-10-26T07:29:00Z"
+
+
+def test_default_path_keeps_a_database_under_the_old_name(tmp_path, monkeypatch):
+    monkeypatch.delenv("RECEIPT_DATA_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    share = tmp_path / ".local" / "share"
+    assert default_path() == share / "stpreceipt" / "receipt.db"
+    old = share / "receipt-maker" / "receipt.db"
+    old.parent.mkdir(parents=True)
+    old.touch()
+    assert default_path() == old

@@ -16,7 +16,7 @@ import requests
 import receipt
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
-USER_AGENT = "receipt-maker/1.0 (thermal receipt printer)"
+USER_AGENT = "stpreceipt/1.0 (thermal receipt printer)"
 CALENDAR_MAX_AGE = 15 * 60  # seconds an ICS download is reused
 FEED_MAX_AGE = 10 * 60
 

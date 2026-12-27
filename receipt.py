@@ -770,7 +770,7 @@ def main() -> int:
         except ModuleNotFoundError as e:
             print(
                 f"The TUI needs the 'textual' package ({e}). "
-                "Install it with: pip install 'receipt-maker[tui]' or pip install textual",
+                "Install it with: pip install 'stpreceipt[tui]' or pip install textual",
                 file=sys.stderr,
             )
             return 1
@@ -781,7 +781,7 @@ def main() -> int:
         except ModuleNotFoundError as e:
             print(
                 f"The web server needs extra packages ({e}). "
-                "Install them with: pip install 'receipt-maker[web]'",
+                "Install them with: pip install 'stpreceipt[web]'",
                 file=sys.stderr,
             )
             return 1
