@@ -324,7 +324,11 @@ class Scheduler:
 
     def _advance(self, row: dict, spec: models.ScheduleSpec, now: dt.datetime,
                  settings: models.Settings) -> None:
-        following = next_fire(spec.trigger, now, settings)
+        try:
+            following = next_fire(spec.trigger, now, settings)
+        except TriggerError:  # don't leave the time that just fired, or it fires every tick
+            self.store.update_schedule(row["id"], next_run_at=None)
+            raise
         fields: dict = {"next_run_at": iso(following)}
         if following is None and spec.trigger.type == "once":
             fields["enabled"] = False
@@ -348,6 +352,7 @@ class Scheduler:
         gate = self.gate(spec, now, settings)
         if gate.action == "hold":
             self.store.update_schedule(row["id"], next_run_at=iso(gate.until))
+            self.store.set_state(row["id"], "held_until", iso(gate.until))
             until = gate.until.astimezone(settings.tz)
             self._status(row, "held", f"Held for quiet hours until {until:%H:%M}.")
             return
@@ -552,6 +557,10 @@ class Scheduler:
         settings = self.settings()
         spec = models.ScheduleSpec.model_validate(row["spec"])
         kind = spec.trigger.type
+        held = self.store.state(row["id"], "held_until")
+        if (kind in models.TIMED and held and held == row["next_run_at"]
+                and parse_iso(held) > now):
+            return row  # waiting for quiet hours to end; recomputing would lose that print
         following = None
         status = None
         if kind in models.TIMED:

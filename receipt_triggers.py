@@ -32,6 +32,7 @@ DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 POSITIONS = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth", -1: "last"}
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 CALENDAR_LOOKAHEAD = dt.timedelta(days=2)
+NEVER_STEPS = 15000  # repeats tried before a rule counts as never matching (41 years of days)
 
 
 class TriggerError(ValueError):
@@ -41,6 +42,32 @@ class TriggerError(ValueError):
 def localize(naive: dt.datetime, tz: ZoneInfo) -> dt.datetime:
     """A wall-clock time as aware UTC; fold=0, so gaps shift forward and overlaps fire once."""
     return naive.replace(tzinfo=tz).astimezone(UTC)
+
+
+def _check_custom(rule: du.rrule) -> None:
+    """Refuse custom rules that take dateutil too long to step through."""
+    if rule._freq > du.HOURLY:
+        raise TriggerError("custom rule: FREQ must be HOURLY or longer; "
+                           "use the times for several prints a day")
+    if rule._interval < 1:
+        raise TriggerError("custom rule: INTERVAL must be at least 1")
+    if rule._dtstart.tzinfo is not None or rule._dtstart.year < 2000:
+        raise TriggerError("custom rule: it must start in 2000 or later, without a time zone")
+
+
+def _check_matches(rule: du.rrule) -> None:
+    """Refuse a rule no date fits (30 February).
+
+    dateutil looks for its first date all the way to the year 9999, which takes
+    many seconds day by day, so this tries only the rule's last NEVER_STEPS repeats.
+    """
+    start = rule._dtstart
+    if rule._freq >= du.WEEKLY:  # monthly and yearly rules are quick to search whole
+        days = rule._interval * (7 if rule._freq == du.WEEKLY else 1)
+        steps = (dt.datetime.max - start).days // days
+        start += dt.timedelta(days=max(0, steps - NEVER_STEPS) * days)
+    if next(iter(rule.replace(dtstart=start, until=None, count=None)), None) is None:
+        raise TriggerError("no date ever matches this repeat")
 
 
 def ruleset(trigger: RecurringTrigger) -> du.rruleset:
@@ -58,11 +85,18 @@ def ruleset(trigger: RecurringTrigger) -> du.rruleset:
             raise TriggerError(f"custom rule: {e}") from None
         if not isinstance(base, du.rrule):
             raise TriggerError("custom rule: give a single RRULE")
+        _check_custom(base)
         if "BYHOUR" in text.upper():
-            rules.rrule(base)
+            custom = [base]
         else:
-            for t in trigger.times:
-                rules.rrule(base.replace(byhour=t.hour, byminute=t.minute, bysecond=0))
+            try:
+                custom = [base.replace(byhour=t.hour, byminute=t.minute, bysecond=0)
+                          for t in trigger.times]
+            except ValueError as e:  # an hourly interval that never lands on the time
+                raise TriggerError(f"custom rule: {e}") from None
+        for rule in custom:
+            _check_matches(rule)
+            rules.rrule(rule)
         return rules
 
     kw: dict = {"freq": FREQS[trigger.freq], "interval": trigger.interval, **common}
@@ -81,7 +115,9 @@ def ruleset(trigger: RecurringTrigger) -> du.rruleset:
             kw["bymonthday"] = trigger.monthday or start.day
     # One rule per time: byhour x byminute would be a cross product (07:30 + 18:00 -> 07:00 too).
     for t in trigger.times:
-        rules.rrule(du.rrule(byhour=t.hour, byminute=t.minute, bysecond=0, **kw))
+        rule = du.rrule(byhour=t.hour, byminute=t.minute, bysecond=0, **kw)
+        _check_matches(rule)
+        rules.rrule(rule)
     return rules
 
 

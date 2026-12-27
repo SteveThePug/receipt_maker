@@ -360,3 +360,14 @@ def test_source_in_use_cant_be_deleted(client):
         **SCHEDULE, "trigger": {"type": "calendar", "source_id": source["id"]}})
 
     assert client.delete(f"/api/sources/{source['id']}", headers=HEADERS).status_code == 409
+
+
+def test_schedule_with_an_impossible_rule_is_not_saved(client):
+    body = {"name": "never", "blocks": [{"type": "note", "text": "hi"}],
+            "trigger": {"type": "recurring", "times": ["09:00"],
+                        "rrule": "FREQ=MINUTELY;BYMONTH=2;BYMONTHDAY=30"}}
+
+    res = client.post("/api/schedules", headers=HEADERS, json=body)
+
+    assert res.status_code == 400
+    assert client.get("/api/schedules", headers=HEADERS).json()["schedules"] == []

@@ -246,3 +246,34 @@ def test_default_path_keeps_a_database_under_the_old_name(tmp_path, monkeypatch)
     old.parent.mkdir(parents=True)
     old.touch()
     assert default_path() == old
+
+
+def test_saving_settings_keeps_a_held_print(env):
+    store, jobs, sched = env
+    store.save_settings({"timezone": "Europe/London", "quiet_start": "22:00",
+                         "quiet_end": "07:00"})
+    row = add(store, sched, {"type": "once", "at": "2026-10-26T23:05"})
+    late = dt.datetime(2026, 10, 26, 23, 5, tzinfo=UTC)
+    sched.tick(late)
+    assert store.schedule(row["id"])["last_status"] == "held"
+
+    sched.clock = lambda: late + dt.timedelta(minutes=10)
+    sched.reschedule_all()
+
+    assert store.schedule(row["id"])["next_run_at"] == "2026-10-27T07:00:00Z"
+    sched.tick(dt.datetime(2026, 10, 27, 7, 0, tzinfo=UTC))
+    assert len(jobs.submitted) == 1
+
+
+def test_stored_rule_that_is_now_refused_stops_with_an_error(env):
+    store, jobs, sched = env
+    row = store.add_schedule("old", {"trigger": {**DAILY_0730, "rrule": "FREQ=MINUTELY"},
+                                     "blocks": [note("hi")], "options": {}})
+    store.update_schedule(row["id"], next_run_at=iso(MON_0729))
+
+    sched.tick(MON_0729)
+    sched.tick(MON_0729 + dt.timedelta(minutes=1))
+
+    row = store.schedule(row["id"])
+    assert (row["next_run_at"], row["last_status"]) == (None, "error")
+    assert len(jobs.submitted) == 1  # not once per tick

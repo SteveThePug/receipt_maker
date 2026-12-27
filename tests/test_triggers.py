@@ -178,3 +178,29 @@ def test_calendar_filters():
 ])
 def test_describe(spec, text):
     assert triggers.describe(trigger(**spec), LONDON) == text
+
+
+@pytest.mark.parametrize("rule,message", [
+    ("FREQ=MINUTELY;BYMONTH=2;BYMONTHDAY=30", "HOURLY or longer"),
+    ("FREQ=SECONDLY", "HOURLY or longer"),
+    ("FREQ=DAILY;INTERVAL=0", "INTERVAL"),
+    ("FREQ=HOURLY;INTERVAL=2", "custom rule"),  # never lands on 09:00
+    ("FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=30", "no date ever"),
+    ("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30", "no date ever"),
+    ("FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=30", "no date ever"),
+])
+def test_custom_rule_that_would_search_forever_is_refused(rule, message):
+    t = trigger(type="recurring", times=["09:00"], start="2026-10-19", rrule=rule)
+
+    with pytest.raises(triggers.TriggerError, match=message):
+        triggers.next_fire(t, NOON_FRI, LONDON)
+
+
+def test_rare_and_finished_custom_rules_still_work():
+    leap = trigger(type="recurring", times=["09:00"], start="2026-10-19",
+                   rrule="FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29")
+    ended = trigger(type="recurring", times=["09:00"], start="2026-10-19",
+                    rrule="FREQ=DAILY;COUNT=2")
+
+    assert triggers.next_fire(leap, NOON_FRI, LONDON).date() == dt.date(2028, 2, 29)
+    assert triggers.next_fire(ended, NOON_FRI, LONDON) is None
