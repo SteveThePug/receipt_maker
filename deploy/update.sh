@@ -44,8 +44,11 @@ if ! output=$(cd "$scratch" && "$python" -m pytest -q -p no:cacheprovider 2>&1);
 	fail "Tests failed"
 fi
 
+# Before the merge: if this fails, the clone is still on the old commit and the next run retries.
+if deps_changed; then
+	.venv/bin/pip install --quiet "$scratch[web,dev]"
+fi
 git merge --ff-only --quiet "$new"
-deps_changed && .venv/bin/pip install --quiet '.[web,dev]'
 systemctl --user restart receipt-web
 
 listen=$(sed -n 's/^RECEIPT_WEB_LISTEN=//p' "$HOME/.config/receipt-web.env" 2>/dev/null)
