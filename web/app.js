@@ -39,16 +39,26 @@ window.addEventListener("beforeunload", (e) => {
   if (current?.isDirty?.()) e.preventDefault();
 });
 
+const pill = $("#status");
+let signedOut = false;
+
+window.addEventListener("signed-out", () => {
+  signedOut = true;
+  pill.textContent = "signed out: reload";
+  pill.className = "pill err";
+  pill.title = "Reload the page and sign in";
+});
+
 async function checkStatus() {
-  const pill = $("#status");
   pill.textContent = "checking…";
   pill.className = "pill";
   const r = await get("api/status");
+  if (r.signedOut) return;
   pill.textContent = r.body.busy ? "printer busy" : r.ok ? "printer ready" : "printer offline";
   pill.className = `pill ${r.ok ? "ok" : "err"}`;
   pill.title = r.text;
 }
 
-$("#status").addEventListener("click", checkStatus);
+pill.addEventListener("click", () => (signedOut ? location.reload() : checkStatus()));
 checkStatus();
 route();
