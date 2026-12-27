@@ -127,6 +127,8 @@ Calendars, feeds and watched addresses on a private network (this machine, the h
 RECEIPT_ALLOW_HOSTS=homeassistant.local,192.168.1.20
 ```
 
+Jobs are checked and rendered when submitted (a bad note or image is rejected straight away), then queued and printed one at a time. The page shows each job as queued, printing, then done or failed, and the status pill shows "printer busy" during a print rather than waiting for it. Each job is logged to the service's journal with the signed-in user Caddy forwards. If the server machine is off, the site shows "printer machine offline".
+
 ### Moving an old receipt_maker clone
 
 For a machine set up before the rename. The settings file and the database stay where they are.
@@ -141,8 +143,6 @@ rm -rf .venv && python3 -m venv .venv && .venv/bin/pip install '.[web,dev]'   # 
 ```
 
 Then do step 3 above, and check that stppriv's `.env` has the token and address (steps 2 and 4).
-
-Jobs are checked and rendered when submitted (a bad note or image is rejected straight away), then queued and printed one at a time. The page shows each job as queued, printing, then done or failed, and the status pill shows "printer busy" during a print rather than waiting for it. Each job is logged to the service's journal with the signed-in user Caddy forwards. If the server machine is off, the site shows "printer machine offline".
 
 ### Schedules
 
