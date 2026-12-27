@@ -509,3 +509,15 @@ def test_run_action_no_setup_skips_connect_script(fake_printer, monkeypatch):
     )
 
     assert result.rc == 0
+
+
+def test_control_characters_never_reach_the_printer():
+    feed, cut = b"\x1bd\x7f", b"\x1dV\x00"
+    text = "a\tb" + (feed + cut).decode() + "c"
+
+    for payload in (receipt.render_note(text), receipt.render_qr("x", text)):
+        assert feed not in payload
+        assert cut not in payload.removesuffix(CUT)
+        assert b"\x7f" not in payload
+    with pytest.raises(receipt.InvalidJob):
+        receipt.render_note("\x1b\x00")

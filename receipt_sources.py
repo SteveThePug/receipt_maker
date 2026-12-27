@@ -4,14 +4,22 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import ipaddress
 import json
+import os
 import re
+import socket
 import threading
 import time
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
+from urllib3.util.connection import create_connection
 
 import receipt
 
@@ -19,6 +27,7 @@ MAX_SOURCE_BYTES = 5 * 1024 * 1024
 USER_AGENT = "stpreceipt/1.0 (thermal receipt printer)"
 CALENDAR_MAX_AGE = 15 * 60  # seconds an ICS download is reused
 FEED_MAX_AGE = 10 * 60
+ALLOW_HOSTS_ENV = "RECEIPT_ALLOW_HOSTS"  # comma-separated private hosts that may be read
 
 
 class SourceError(Exception):
@@ -72,9 +81,83 @@ class SourceCache:
             self._entries.pop(url, None)
 
 
+def _is_public(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_global and not ip.is_multicast  # is_global excludes Tailscale's 100.64.0.0/10
+
+
+def _allowed_hosts() -> set[str]:
+    return {h.strip().lower() for h in os.environ.get(ALLOW_HOSTS_ENV, "").split(",") if h.strip()}
+
+
+class _PublicOnly:
+    """Connects to public addresses only, so a feed URL can't read this machine or its networks.
+
+    The check is on the address connected to, so redirects and changing DNS answers are covered.
+    """
+
+    def _new_conn(self) -> socket.socket:
+        try:
+            found = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        except (OSError, UnicodeError) as e:
+            raise NewConnectionError(self, f"couldn't look up {self.host}: {e}") from e
+        addresses = [sockaddr[0] for *_, sockaddr in found]
+        if self.host.lower() not in _allowed_hosts():
+            addresses = [a for a in addresses if _is_public(a)]
+            if not addresses:
+                raise SourceError(f"{self.host} is on a private network; to allow it, add it to "
+                                  f"{ALLOW_HOSTS_ENV} on the printer's machine")
+        error: OSError | None = None
+        for address in addresses:
+            try:
+                return create_connection((address, self.port), self.timeout,
+                                         source_address=self.source_address,
+                                         socket_options=self.socket_options)
+            except OSError as e:
+                error = e
+        if isinstance(error, socket.timeout):
+            raise ConnectTimeoutError(self, f"{self.host} timed out") from error
+        raise NewConnectionError(self, f"couldn't connect to {self.host}: {error}") from error
+
+
+class _PublicHTTPConnection(_PublicOnly, HTTPConnection):
+    pass
+
+
+class _PublicHTTPSConnection(_PublicOnly, HTTPSConnection):
+    pass
+
+
+class _PublicHTTPPool(HTTPConnectionPool):
+    ConnectionCls = _PublicHTTPConnection
+
+
+class _PublicHTTPSPool(HTTPSConnectionPool):
+    ConnectionCls = _PublicHTTPSConnection
+
+
+class _PublicAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs) -> None:
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {
+            "http": _PublicHTTPPool, "https": _PublicHTTPSPool,
+        }
+
+
+def _public_session() -> requests.Session:
+    session = requests.Session()
+    session.trust_env = False  # a proxy from the environment would connect for us, unchecked
+    session.mount("http://", _PublicAdapter())
+    session.mount("https://", _PublicAdapter())
+    return session
+
+
 def fetch(url: str) -> bytes:
     try:
-        data = receipt.fetch_capped(url, MAX_SOURCE_BYTES, headers={"User-Agent": USER_AGENT})
+        with _public_session() as session:
+            data = receipt.fetch_capped(url, MAX_SOURCE_BYTES, headers={"User-Agent": USER_AGENT},
+                                        session=session)
     except requests.RequestException as e:
         raise SourceError(_short_error(e)) from e
     if data is None:

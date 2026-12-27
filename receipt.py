@@ -9,6 +9,7 @@ import io
 import ipaddress
 import os
 import random
+import re
 import subprocess
 import sys
 import textwrap
@@ -52,6 +53,7 @@ USB_PRODUCT_ID = 0x0202
 PRINTER_PROFILE = "TM-T20II"  # python-escpos profile; its 576px media width lets center= work
 PRINT_WIDTH_PX = 576  # printable width of the TM-T20II at 203 dpi
 TEXT_COLUMNS = 48  # font A columns on 80mm paper
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")  # all but tab; applied per line
 TEXT_SIZES = (1, 2, 3)  # note character magnifications; columns shrink to match
 LINE_HEIGHT_DOTS = 30  # default line spacing (3.75 mm) at size 1
 DOTS_PER_MM = 8  # 203 dpi
@@ -238,9 +240,13 @@ def prepare_for_print(
 
 
 def wrap_text(text: str, columns: int = TEXT_COLUMNS) -> str:
-    """Word-wrap text to the printer's column width, preserving blank lines."""
+    """Word-wrap text to the printer's column width, preserving blank lines.
+
+    Control characters are dropped: ESC and friends would reach the printer as commands.
+    """
     lines = []
     for line in text.splitlines():
+        line = CONTROL_CHARS.sub("", line)
         lines.append(textwrap.fill(line, columns) if line.strip() else "")
     return "\n".join(lines)
 
@@ -265,9 +271,10 @@ def text_block(
     bold: bool = False,
     center: bool = False,
 ) -> Block:
-    if not text.strip():
+    wrapped = wrap_text(text, TEXT_COLUMNS // size)
+    if not wrapped.strip():
         raise InvalidJob("Nothing to print.")
-    lines = wrap_text(text, TEXT_COLUMNS // size).split("\n")
+    lines = wrapped.split("\n")
     header_lines = 2 if timestamp else 0
     if (len(lines) * size + header_lines) * LINE_HEIGHT_DOTS > MAX_PRINT_HEIGHT_DOTS:
         max_lines = (MAX_PRINT_HEIGHT_DOTS // LINE_HEIGHT_DOTS - header_lines) // size
@@ -414,14 +421,19 @@ def _printable(thread: dict) -> bool:
     )
 
 
-def fetch_capped(url: str, max_bytes: int, headers: dict | None = None) -> bytes | None:
+def fetch_capped(
+    url: str,
+    max_bytes: int,
+    headers: dict | None = None,
+    session: requests.Session | None = None,
+) -> bytes | None:
     """GET a URL into memory; None if the body is over max_bytes.
 
     The body is streamed so the cap fires before a huge response is fully in
     memory. HTTP errors raise requests exceptions.
     """
     extra = {"headers": headers} if headers else {}
-    with requests.get(url, timeout=HTTP_TIMEOUT, stream=True, **extra) as response:
+    with (session or requests).get(url, timeout=HTTP_TIMEOUT, stream=True, **extra) as response:
         response.raise_for_status()
         buf = io.BytesIO()
         size = 0
