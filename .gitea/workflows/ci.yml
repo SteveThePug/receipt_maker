@@ -5,13 +5,10 @@
 # GitHub, where `ubuntu-latest` + actions/checkout work.
 #
 # WHY NOT THE GITHUB WORKFLOW AS-IS
-#   The act_runner on stpvm is registered against Gitea over the LAN
-#   (http://git.adam-french.co.uk:3000, pinned in stpvm's /etc/hosts).
-#   `ubuntu-latest` jobs run in a docker container, which sees neither that
-#   pin nor the host, so actions/checkout couldn't reach Gitea and every run
-#   failed before a test ran. Like web_server's deploy.yaml, this runs in
-#   the runner's host mode (`self-hosted`), fetches the commit with plain git
-#   over Gitea's SSH port, and runs the checks inside pinned python images.
+#   Gitea's build runner (label `build`, on stpbuild) runs jobs on the host,
+#   with git and docker but no Python. So this fetches the commit with plain
+#   git over HTTP, using the job's own token (the runner has no SSH key), and
+#   runs the checks inside pinned python images. Same shape as adamf/stpedit's.
 name: CI
 
 on:
@@ -19,7 +16,7 @@ on:
 
 jobs:
     test:
-        runs-on: self-hosted
+        runs-on: build
         strategy:
             matrix:
                 python: ["3.10", "3.12", "3.13"]
@@ -29,12 +26,13 @@ jobs:
             SHA: ${{ github.sha }}
             REF: ${{ github.ref }}
             PYTHON: ${{ matrix.python }}
-            REMOTE: ssh://git@git.adam-french.co.uk:2222/adamf/stpreceipt.git
-            GIT_SSH_COMMAND: "ssh -o StrictHostKeyChecking=no"
-            # Bare repo kept between runs so each fetch is incremental.
-            CACHE: /home/adamf/.cache/stpreceipt-ci/repo.git
-            # This run's tree, keyed by commit and Python so matrix jobs can't share one.
-            SRC: /home/adamf/.cache/stpreceipt-ci/src-${{ github.sha }}-${{ matrix.python }}
+            REMOTE: http://git.adam-french.co.uk:3000/adamf/stpreceipt.git
+            GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+            # Bare repo kept between runs so each fetch is incremental. One per
+            # Python, as the matrix jobs run at the same time.
+            CACHE: /home/adamf/.cache/stpreceipt-ci/repo-${{ matrix.python }}.git
+            # Per run: the same commit pushed to two branches runs twice at once.
+            SRC: /home/adamf/.cache/stpreceipt-ci/src-${{ github.sha }}-${{ github.run_id }}-${{ matrix.python }}
         steps:
             - name: Export the pushed commit to a scratch directory
               shell: bash
@@ -44,7 +42,11 @@ jobs:
                   [ -d "$CACHE" ] || git init --quiet --bare "$CACHE"
                   # Test $SHA, not FETCH_HEAD: the branch may have moved on since
                   # this run was queued.
-                  git --git-dir="$CACHE" fetch --quiet --no-tags "$REMOTE" "$REF"
+                  # Via env rather than -c, so the token never shows in the process list.
+                  auth=$(printf 'x-access-token:%s' "$GITEA_TOKEN" | base64 -w0)
+                  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader \
+                      GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+                      git --git-dir="$CACHE" fetch --quiet --no-tags "$REMOTE" "$REF"
                   rm -rf "$SRC"
                   mkdir -p "$SRC"
                   git --git-dir="$CACHE" archive --format=tar "$SHA" | tar -x -C "$SRC"
