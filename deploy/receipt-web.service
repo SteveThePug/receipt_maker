@@ -5,8 +5,8 @@
 #   systemctl --user daemon-reload && systemctl --user enable --now receipt-web
 #   sudo loginctl enable-linger "$USER"     # start at boot, without logging in
 #
-# ~/.config/receipt-web.env holds RECEIPT_WEB_TOKEN=<secret> (chmod 600); the
-# site's nginx sends the same value. RECEIPT_WEB_LISTEN overrides the default
+# ~/.config/receipt-web.env holds RECEIPT_WEB_TOKEN=<secret> (chmod 600);
+# Caddy on stppriv sends the same value. RECEIPT_WEB_LISTEN overrides the default
 # bind address (this machine's Tailscale IP).
 [Unit]
 Description=Receipt printer web server

@@ -70,10 +70,10 @@ Each print is rendered to one complete ESC/POS job (printer reset, content, cut)
 
 ## Printing from the website
 
-`./receipt.py serve` runs a small web server (`receipt_web.py`, needs `pip install '.[web]'`) with a page for printing a note or an uploaded image. It runs on stppi (the Raspberry Pi). The printer has no Wi-Fi (its UB-E04 interface needs an optional Epson wireless adapter), so it is cabled to the Pi's `eth0` at its default `192.168.192.168`; the Pi itself is online over Wi-Fi. The site's nginx on stpvm gates `https://www.adam-french.co.uk/receipt/` on the admin login, then forwards over Tailscale to this server and adds an `X-Receipt-Token` header. The server answers nothing but `/healthz` without that token.
+`./receipt.py serve` runs a small web server (`receipt_web.py`, needs `pip install '.[web]'`) with a page for printing a note or an uploaded image. It runs on stppi (the Raspberry Pi). The printer has no Wi-Fi (its UB-E04 interface needs an optional Epson wireless adapter), so it is cabled to the Pi's `eth0` at its default `192.168.192.168`; the Pi itself is online over Wi-Fi. Caddy on stppriv gates `https://priv.stpweb.net/receipt/` on the site's login (an admin, or an account granted *Receipt printer*), then forwards over Tailscale to this server and adds an `X-Receipt-Token` header. The server answers nothing but `/healthz` without that token.
 
 ```
-browser ─https─> nginx (stpvm, admin auth_request) ─Tailscale─> receipt serve (stppi:8765) ─eth0─> printer
+browser ─https─> Caddy (stppriv, login gate) ─Tailscale─> receipt serve (stppi:8765) ─eth0─> printer
 ```
 
 `serve` never runs the sudo connect script (`--no-setup` does the same for other commands), so the printer must already be reachable. The printer doesn't hand out addresses, so the port it is cabled to needs a permanent one:
@@ -85,7 +85,7 @@ sudo nmcli con add type ethernet ifname eth0 con-name receipt-printer connection
 
 ### Running it locally
 
-To use the page from a browser on the machine the server runs on, without nginx or a token:
+To use the page from a browser on the machine the server runs on, without Caddy or a token:
 
 ```bash
 ./receipt.py serve --local      # then open http://127.0.0.1:8765/
@@ -98,12 +98,12 @@ To use the page from a browser on the machine the server runs on, without nginx 
 1. Clone from Gitea to `~/Coding/stpreceipt` (the path the units use), and install into a venv there:
 
    ```bash
-   git clone ssh://git@stpvm.tailf20278.ts.net:2222/adamf/stpreceipt.git ~/Coding/stpreceipt
+   git clone ssh://git@stpgit.tailf20278.ts.net:2222/adamf/stpreceipt.git ~/Coding/stpreceipt
    cd ~/Coding/stpreceipt
    python3 -m venv .venv && .venv/bin/pip install '.[web,dev]'
    ```
 
-2. Create the settings file. Put the same token in the web_server `.env` as `RECEIPT_WEB_TOKEN`:
+2. Create the settings file. Put the same token in stppriv's `.env` as `RECEIPT_WEB_TOKEN`:
 
    ```bash
    (umask 077; printf 'RECEIPT_WEB_TOKEN=%s\nRECEIPT_WEB_LISTEN=%s:8765\nRECEIPT_PRINTER_IP=192.168.192.168\n' \
@@ -119,9 +119,30 @@ To use the page from a browser on the machine the server runs on, without nginx 
    sudo loginctl enable-linger "$USER"
    ```
 
-4. On stpvm, set `RECEIPT_WEB_UPSTREAM=<tailscale ip>:8765` in web_server's `.env`, then `docker compose up -d nginx`.
+4. On stppriv, set `RECEIPT_WEB_UPSTREAM=<tailscale ip>:8765` in the stppriv clone's `.env`, then `docker compose up -d caddy`.
 
-Jobs are checked and rendered when submitted (a bad note or image is rejected straight away), then queued and printed one at a time. The page shows each job as queued, printing, then done or failed, and the status pill shows "printer busy" during a print rather than waiting for it. Each job is logged to the service's journal with the signed-in user nginx forwards. If the server machine is off, the site shows "printer machine offline".
+Calendars, feeds and watched addresses on a private network (this machine, the home LAN, the tailnet) are refused, because everyone allowed to print could otherwise read them. To allow some, list their hosts as they appear in the URL in `~/.config/receipt-web.env`, then `systemctl --user restart receipt-web`:
+
+```bash
+RECEIPT_ALLOW_HOSTS=homeassistant.local,192.168.1.20
+```
+
+### Moving an old receipt_maker clone
+
+For a machine set up before the rename. The settings file and the database stay where they are.
+
+```bash
+systemctl --user disable --now receipt-update.timer receipt-web
+mv ~/Coding/receipt_maker ~/Coding/stpreceipt
+cd ~/Coding/stpreceipt
+git remote set-url origin ssh://git@stpgit.tailf20278.ts.net:2222/adamf/stpreceipt.git
+git pull --ff-only
+rm -rf .venv && python3 -m venv .venv && .venv/bin/pip install '.[web,dev]'   # a venv can't be moved
+```
+
+Then do step 3 above, and check that stppriv's `.env` has the token and address (steps 2 and 4).
+
+Jobs are checked and rendered when submitted (a bad note or image is rejected straight away), then queued and printed one at a time. The page shows each job as queued, printing, then done or failed, and the status pill shows "printer busy" during a print rather than waiting for it. Each job is logged to the service's journal with the signed-in user Caddy forwards. If the server machine is off, the site shows "printer machine offline".
 
 ### Schedules
 
@@ -136,17 +157,17 @@ Settings hold the time zone, location (for sun times), quiet hours, a daily cap 
 **Webhooks**: a webhook schedule gets a URL (`…/receipt/hook/<id>`) and a secret, shown once. Call it with the secret in `X-Hook-Secret` or `?key=`; JSON fields become `{payload.…}` and a plain-text body is `{payload.text}`:
 
 ```bash
-curl -X POST https://www.adam-french.co.uk/receipt/hook/<id> -H 'X-Hook-Secret: <secret>' -d 'Buy milk'
+curl -X POST https://priv.stpweb.net/receipt/hook/<id> -H 'X-Hook-Secret: <secret>' -d 'Buy milk'
 ```
 
-The site's admin login would block other services, so nginx on stpvm needs a `location /receipt/hook/` without the `auth_request` (still adding `X-Receipt-Token`, ideally with `limit_req` and `client_max_body_size 64k`). Until then webhooks work over Tailscale only.
+The site's admin login would block other services, so Caddy on stppriv needs a `/receipt/hook/*` route without the `gate` (still adding `X-Receipt-Token`, ideally with a 64 KB `request_body` limit). Until then webhooks work over Tailscale only.
 
 ### Automatic updates
 
 `receipt-update.timer` runs `deploy/update.sh` every 5 minutes. When `master` on Gitea has moved, the script:
 
 1. runs the tests on the new commit in a scratch worktree (with a throwaway venv if `pyproject.toml` changed)
-2. fast-forwards the clone and, if needed, reinstalls the dependencies
+2. if `pyproject.toml` changed, installs the dependencies, then fast-forwards the clone; if the install fails, the next run tries again
 3. restarts `receipt-web`
 4. waits up to 20 s for `/healthz` to answer
 
@@ -160,7 +181,7 @@ pytest          # run the tests
 ruff check .    # lint
 ```
 
-Both checks also run in CI on every push, on Python 3.10, 3.12 and 3.13. Gitea Actions uses `.gitea/workflows/ci.yml`: the runner on stpvm runs it in host mode and does the checks inside `python:<version>-slim` containers, because its docker-mode jobs can't reach Gitea for `actions/checkout`. `.github/workflows/ci.yml` is the same CI for GitHub.
+Both checks also run in CI on every push, on Python 3.10, 3.12 and 3.13. Gitea Actions uses `.gitea/workflows/ci.yml`: the build runner on stpbuild runs it in host mode and does the checks inside `python:<version>-slim` containers. `.github/workflows/ci.yml` is the same CI for GitHub.
 
 ## Files
 

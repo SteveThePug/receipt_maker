@@ -1,7 +1,7 @@
 """Web server for printing from the website; launched via `./receipt.py serve`.
 
-Runs on the machine the printer is cabled to. nginx on the web host gates
-/receipt/ on the site's admin session (auth_request), strips the prefix and
+Runs on the machine the printer is cabled to. Caddy on stppriv gates
+/receipt/ on the site's login, strips the prefix and
 forwards here over Tailscale, adding X-Receipt-Token. Nothing is served
 without that token, so reaching this port directly is not enough.
 `serve --local` drops the token for a browser on the same machine: it binds
@@ -10,13 +10,13 @@ to loopback only and refuses any Host but localhost's.
 Jobs are rendered and validated in the request (bad input is a 400 at once),
 then queued: POST answers 202 with a job id and the page long-polls
 /api/jobs/{id}, so no request waits behind another print long enough for
-nginx's proxy timeout to report a failure while the job still prints.
+a proxy timeout to report a failure while the job still prints.
 Uploads are printed from memory and never written to disk (images for
 scheduled receipts are kept in the database).
 
 The same process runs the scheduler (receipt_scheduler) over the schedules
 in the database (receipt_store). Webhooks (/hook/{id}) are the one route
-for other services: nginx forwards them without the admin login, still
+for other services: Caddy must forward them without the login, still
 adding the token, and each schedule's own secret authorizes the call.
 """
 
@@ -75,10 +75,10 @@ MAX_NOTE_CHARS = models.MAX_NOTE_CHARS
 MAX_CAPTION_CHARS = models.MAX_CAPTION_CHARS
 MAX_QUEUED = 10  # jobs waiting for the printer; more is a 503
 MAX_JOB_HISTORY = 50  # finished jobs kept for polling
-MAX_WAIT_SECONDS = 25  # long-poll cap, well under nginx's 90 s proxy_read_timeout
+MAX_WAIT_SECONDS = 25  # long-poll cap, well under the proxies' timeouts
 MAX_HOOK_BODY = 64 * 1024
 # Sent by the page's fetch(). A cross-site form can't set it, and a cross-site
-# fetch that sets it needs a CORS preflight, which nginx's auth gate refuses.
+# fetch that sets it needs a CORS preflight, which Caddy's login gate refuses.
 CSRF_HEADER_VALUE = "receipt"
 FINISHED = ("done", "failed")
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -789,7 +789,7 @@ def serve(args: argparse.Namespace) -> int:
         if len(token) < MIN_TOKEN_CHARS:
             print(
                 f"Set {TOKEN_ENV} to a random secret of at least {MIN_TOKEN_CHARS} characters "
-                "(e.g. `openssl rand -hex 32`); nginx on the web host sends the same value. "
+                "(e.g. `openssl rand -hex 32`); Caddy on stppriv sends the same value. "
                 "Or use --local to open the page on this machine without one.",
                 file=sys.stderr,
             )

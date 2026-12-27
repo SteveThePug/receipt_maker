@@ -331,7 +331,7 @@ export async function editorView(view, id) {
       h("details", {}, h("summary", {}, "Example"), h("pre", {class: "code"}, example),
         h("p", {class: "muted small"},
           "Send the secret as X-Hook-Secret or ?key=. JSON fields become {payload.…}; a " +
-          "plain-text body is {payload.text}. Over Tailscale, or from anywhere once nginx " +
+          "plain-text body is {payload.text}. Over Tailscale, or from anywhere once Caddy " +
           "forwards /receipt/hook/.")));
   }
 
